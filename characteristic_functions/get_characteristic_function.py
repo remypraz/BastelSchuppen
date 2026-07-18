@@ -49,7 +49,7 @@ def get_from_pdf_fft(
             a power of 2 is strongly recommended for FFT efficiency.
 
     Returns:
-        A CharacteristicFunction valid on the Nyquist interval [−π/dx, +π/dx].
+        A CharacteristicFunction valid on the Nyquist interval [−π/dx, +π/dx] = [−πN/(b−a), +πN/(b−a)].
     """
     a = pdf.lower_for_numerics
     b = pdf.upper_for_numerics
