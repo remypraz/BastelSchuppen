@@ -1,17 +1,17 @@
-from typing import Callable, Literal
-
 import numpy as np
-from scipy.interpolate import CubicSpline, PchipInterpolator, Akima1DInterpolator, make_interp_spline
+
+from interpolated_curve import InterpolatedCurveReal, InterpolatedCurveComplex
+from scipy.interpolate import CubicSpline, PchipInterpolator, Akima1DInterpolator, make_interp_spline, PPoly, BSpline
+from typing import Literal
 
 
 InterpolationMethod = Literal['linear', 'cubic', 'pchip', 'akima']
-
 
 def _build_core(
     xs: np.ndarray,
     ys: np.ndarray,
     interp_method: InterpolationMethod,
-) -> Callable:
+) -> PPoly|BSpline:
     if interp_method == 'linear':
         return make_interp_spline(xs, ys, k=1)
     if interp_method == 'cubic':
@@ -22,50 +22,36 @@ def _build_core(
         return Akima1DInterpolator(xs, ys, extrapolate=True)
     raise ValueError(f"Unknown interpolation method: {interp_method!r}")
 
-
-def _wrap_real(
-    core: Callable,
-    lower_for_numerics: float,
-    upper_for_numerics: float
-) -> Callable[[float], float]:
-
-    def f(x: float) -> float:
-        if x < lower_for_numerics or x > upper_for_numerics:
-            return 0.0
-        return float(core(x))  # 'linear': core extrapolates
-
-    return f
-
 def interpolate_real(
     xs: np.ndarray,
     ys: np.ndarray,
-    lower_for_numerics: float = -np.inf,
-    upper_for_numerics: float = np.inf,
+    domain_lower_bound: float = -np.inf,
+    domain_upper_bound: float = np.inf,
     interp_method: InterpolationMethod = 'pchip'
-) -> Callable[[float], float]:
+) -> InterpolatedCurveReal:
     """Interpolate a real-valued function from a discrete sample.
 
     Args:
         xs: Sample points (must be sorted in ascending order).
         ys: Function values at xs.
-        lower_for_numerics: Left endpoint of the support; f returns 0 for x < lower.
-        upper_for_numerics: Right endpoint of the support; f returns 0 for x > upper.
+        domain_lower_bound: Left endpoint of the support; f returns 0 for x < lower.
+        domain_upper_bound: Right endpoint of the support; f returns 0 for x > upper.
         interp_method: Interpolation scheme within the data range.
 
     Returns:
-        A callable f(x) -> float.
+        An InterpolatedCurveReal
     """
     core = _build_core(xs, ys, interp_method)
-    return _wrap_real(core, lower_for_numerics, upper_for_numerics)
+    return InterpolatedCurveReal(core, xs, ys, domain_lower_bound, domain_upper_bound, interp_method)
 
 
 def interpolate_complex(
     xs: np.ndarray,
     ys: np.ndarray,
-    lower_for_numerics: float = -np.inf,
-    upper_for_numerics: float = np.inf,
+    domain_lower_bound: float = -np.inf,
+    domain_upper_bound: float = np.inf,
     interp_method: InterpolationMethod = 'cubic'
-) -> Callable[[float], complex]:
+) -> InterpolatedCurveComplex:
     """Interpolate a complex-valued function from a discrete sample.
 
     Real and imaginary parts are interpolated independently.
@@ -73,17 +59,20 @@ def interpolate_complex(
     Args:
         xs: Sample points (must be sorted in ascending order).
         ys: Complex function values at xs.
-        lower_for_numerics: Left endpoint of the support; f returns 0 for x < lower.
-        upper_for_numerics: Right endpoint of the support; f returns 0 for x > upper.
+        domain_lower_bound: Left endpoint of the support; f returns 0 for x < lower_bound_domain.
+        domain_upper_bound: Right endpoint of the support; f returns 0 for x > upper_bound_domain.
         interp_method: Interpolation scheme within the data range.
 
     Returns:
-        A callable f(x) -> complex.
+        An InterpolatedCurveComplex
     """
-    real_f = interpolate_real(xs, ys.real, lower_for_numerics, upper_for_numerics, interp_method)
-    imag_f = interpolate_real(xs, ys.imag, lower_for_numerics, upper_for_numerics, interp_method)
 
-    def f(x: float) -> complex:
-        return complex(real_f(x), imag_f(x))
+    core_real = _build_core(xs, ys.real, interp_method)
+    core_imaginary = _build_core(xs, ys.imag, interp_method)
+    return InterpolatedCurveComplex(core_real, core_imaginary, xs, ys, domain_lower_bound, domain_upper_bound,
+                                    interp_method)
 
-    return f
+def rescale_real(interpolation_in: InterpolatedCurveReal, scaling_factor: float) -> InterpolatedCurveReal:
+    ys_rescaled = scaling_factor * interpolation_in.ys
+    return interpolate_real(interpolation_in.xs, ys_rescaled, interpolation_in.domain_upper_bound,
+                            interpolation_in.domain_lower_bound, interpolation_in.method)
